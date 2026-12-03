@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simple Demo — ระบบเช็กชื่อ/ฝากข้อความ Real-time (Firebase Firestore)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Prompt', sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-50 min-h-screen p-6 text-slate-700">
+  <div class="max-w-2xl mx-auto space-y-6">
+    <!-- Header -->
+    <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200">
+      <span class="text-xs font-medium px-3 py-1 rounded-full bg-indigo-100 text-indigo-700">Simple NoSQL Demo</span>
+      <h1 class="text-2xl font-semibold text-slate-800 mt-2">กระดานเช็กชื่อและฝากข้อความ (Real-time)</h1>
+      <p class="text-sm text-slate-500">ตัวอย่างการเขียนและอ่านข้อมูลจาก Cloud Firestore แบบง่ายที่สุด</p>
+    </div>
+
+    <!-- Config Warning -->
+    <div id="configWarning" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-800">
+      <strong>แจ้งเตือน:</strong> กรุณานำค่า <code>firebaseConfig</code> จาก Firebase Console มาใส่ในไฟล์นี้ก่อนใช้งาน
+    </div>
+
+    <!-- Form -->
+    <form id="checkinForm" class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 space-y-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium mb-1">รหัสนักศึกษา</label>
+          <input type="text" id="studentId" required placeholder="เช่น 67322110001-1"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">ชื่อ-นามสกุล</label>
+          <input type="text" id="studentName" required placeholder="เช่น สมชาย ใจดี"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-1">ข้อความถึงอาจารย์/เพื่อนร่วมชั้น</label>
+        <input type="text" id="message" required placeholder="เช่น วันนี้พร้อมเรียน NoSQL แล้วครับ"
+          class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+      </div>
+      <button type="submit"
+        class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium transition">
+        ส่งข้อมูลขึ้น Firebase Firestore
+      </button>
+    </form>
+
+    <!-- Live List -->
+    <div class="space-y-3">
+      <h2 class="text-base font-semibold text-slate-700">รายการล่าสุด (<span id="totalCount">0</span>)</h2>
+      <div id="checkinList" class="space-y-2">
+        <div class="bg-white rounded-xl p-6 text-center text-slate-400 border border-slate-200">
+          กำลังโหลดข้อมูล...
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase SDK (CDN Modular) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+    import {
+      getFirestore, collection, addDoc, onSnapshot, query, orderBy
+    } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+    // TODO: วางค่า firebaseConfig ของคุณที่นี่
+    const firebaseConfig = {
+  apiKey: "AIzaSyBIaQsT0X59eMGuP1U8x88sueb8UCTxA5U",
+  authDomain: "it-store-lab-39ec8.firebaseapp.com",
+  projectId: "it-store-lab-39ec8",
+  storageBucket: "it-store-lab-39ec8.firebasestorage.app",
+  messagingSenderId: "1060929000092",
+  appId: "1:1060929000092:web:f8bea37d4dd4ce1e165359"
+};
+
+    if (firebaseConfig.apiKey === "YOUR_API_KEY") {
+      document.getElementById("configWarning").classList.remove("hidden");
+      document.getElementById("checkinList").innerHTML =
+        '<div class="bg-white rounded-xl p-6 text-center text-amber-700 border border-amber-200">กรุณาใส่ firebaseConfig ก่อนใช้งาน</div>';
+      throw new Error("Missing firebaseConfig");
+    }
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const checkinsCol = collection(db, "checkins");
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = String(text ?? "");
+      return div.innerHTML;
+    }
+
+    // 1. บันทึกข้อมูลใหม่ (CREATE)
+    document.getElementById("checkinForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await addDoc(checkinsCol, {
+        student_id: document.getElementById("studentId").value.trim(),
+        student_name: document.getElementById("studentName").value.trim(),
+        message: document.getElementById("message").value.trim(),
+        created_at: new Date().toISOString()
+      });
+      e.target.reset();
+    });
+
+    // 2. อ่านข้อมูลแบบ Real-time (READ)
+    const q = query(checkinsCol, orderBy("created_at", "desc"));
+    onSnapshot(q, (snapshot) => {
+      const docs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      document.getElementById("totalCount").textContent = docs.length;
+      const list = document.getElementById("checkinList");
+
+      if (docs.length === 0) {
+        list.innerHTML = '<div class="bg-white rounded-xl p-6 text-center text-slate-400 border border-slate-200">ยังไม่มีข้อมูล</div>';
+        return;
+      }
+
+      list.innerHTML = docs.map(item => `
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+          <div class="flex justify-between items-center">
+            <span class="font-semibold text-slate-800">${escapeHtml(item.student_name)}</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escapeHtml(item.student_id)}</span>
+          </div>
+          <p class="text-sm text-slate-600 mt-1">${escapeHtml(item.message)}</p>
+        </div>
+      `).join("");
+    });
+  </script>
+</body>
+</html>
